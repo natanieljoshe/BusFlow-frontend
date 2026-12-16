@@ -184,13 +184,113 @@ Frontend akan berjalan di **`http://127.0.0.1:8000`** (atau `http://localhost:80
 
 ---
 
-## 6. Menjalankan Pengujian (Opsional)
+## 6. Daftar Lengkap Route Frontend (`routes/web.php`)
 
-Untuk menjalankan feature test pada frontend:
+Base URL default: `http://127.0.0.1:8000`
+
+### a. Publik & Autentikasi
+
+| Method | Route | Keterangan |
+| :--- | :--- | :--- |
+| `GET` | `/` | Halaman landing (welcome) |
+| `GET` | `/login` | Halaman login |
+| `POST` | `/local-login` | Proxy login ke `POST /api/login` & simpan `api_token` di session |
+| `GET` | `/register` | Halaman registrasi akun baru |
+| `POST` | `/local-register` | Proxy registrasi ke `POST /api/register` & simpan session |
+| `GET` | `/auth/google/success` | Callback penerimaan token dari Google OAuth Backend |
+| `POST` | `/logout` | Hapus session `api_token` & `user` lalu redirect ke `/` |
+
+### b. Admin & Operator (`middleware: role:admin,operator`)
+
+| Method | Route | Keterangan |
+| :--- | :--- | :--- |
+| `GET` | `/admin/dashboard` | Dashboard ringkasan statistik admin |
+| `GET` | `/admin/fleet` | Manajemen armada bus (CRUD & assign sopir/rute) |
+| `GET` | `/admin/fleet/{id}` | Detail armada bus |
+| `GET` | `/admin/routes` | Manajemen rute bus |
+| `GET` | `/admin/routes/{id}` | Detail rute, daftar halte pada rute, & trip terkait |
+| `GET` | `/admin/haltes` | Manajemen halte beserta peta interaktif (Leaflet) |
+| `GET` | `/admin/users` | Manajemen akun pengguna |
+| `GET` | `/admin/staff` | Manajemen sopir & kondektur |
+| `GET` | `/admin/staff/{type}/{id}` | Profil detail staff (`driver` / `conductor`) |
+| `GET` | `/admin/analytics` | Grafik & analitik operasional |
+| `GET` | `/admin/boarding-scanner` | Halaman pemindai QR boarding (admin/operator) |
+| `GET` | `/admin/ga-optimizer` | Konfigurasi & eksekusi Genetic Algorithm Schedule Optimizer |
+| `GET` | `/admin/ga-results` | Visualisasi hasil optimasi GA (`?job_id=...`) |
+
+### c. Penumpang / Passenger (`middleware: role:passenger`)
+
+| Method | Route | Keterangan |
+| :--- | :--- | :--- |
+| `GET` | `/user` | Redirect otomatis ke `/user/routes` |
+| `GET` | `/user/routes` | Daftar rute bus tersedia untuk penumpang |
+| `GET` | `/user/routes/details/{id?}` | Detail rute, halte, & pemesanan perjalanan |
+| `GET` | `/user/busstop/{uid?}` | Informasi halte / bus stop |
+| `GET` | `/user/boarding-scan` | QR boarding & live tracking posisi bus (`current-position`) |
+| `GET` | `/user/my-trip` | Riwayat & status perjalanan aktif penumpang (tap-out) |
+| `GET` | `/user/my-wallet` | Cek saldo, riwayat transaksi, & top-up wallet |
+
+### d. Sopir & Kondektur (`middleware: role:driver,conductor`)
+
+| Method | Route | Keterangan |
+| :--- | :--- | :--- |
+| `GET` | `/sopir/home` | Beranda sopir/kondektur & daftar trip hari ini |
+| `GET` | `/sopir/trip-details` | Detail rute trip & update posisi lokasi bus |
+| `GET` | `/sopir/history` | Riwayat trip sopir/kondektur |
+| `GET` | `/sopir/boarding-scanner` | Pemindai QR boarding penumpang |
+
+---
+
+## 7. Panduan & Skenario Testing Frontend
+
+### a. Menjalankan Automated Test (PHPUnit)
+
+Frontend menggunakan driver session & cache berbasis array saat testing (sudah diatur di `phpunit.xml`), sehingga aman dijalankan kapan saja tanpa mengubah database Backend.
 
 ```bash
+# Jalankan seluruh test (Unit + Feature)
 php artisan test
+
+# Jalankan hanya Unit Test
+php artisan test --testsuite=Unit
+
+# Jalankan hanya Feature Test
+php artisan test --testsuite=Feature
+
+# Jalankan suite UI & RBAC Frontend
+php artisan test tests/Feature/FrontendUiTest.php
+
+# Jalankan satu test method spesifik
+php artisan test --filter=test_operator_access_restrictions
 ```
+
+### b. Daftar Suite & Skenario Automated Test
+
+| Kategori | File Test | Cakupan Skenario |
+| :--- | :--- | :--- |
+| **Unit Test** | `tests/Unit/ExampleTest.php` | Sanity check dasar PHPUnit |
+| **Feature — Health** | `tests/Feature/ExampleTest.php` | Verifikasi halaman `/` merespons HTTP `200` |
+| **Feature — UI & RBAC** | `tests/Feature/FrontendUiTest.php` | 1. `test_guest_user_redirection_to_login`: Tamu tanpa login diarahkan ke `/login`<br>2. `test_operator_sidebar_link_visibility`: Menu sidebar menyesuaikan hak akses operator<br>3. `test_operator_access_restrictions`: Pembatasan akses route admin untuk role selain yang diizinkan<br>4. `test_wallet_page_ui_rendering`: Rendering halaman `/user/my-wallet`<br>5. `test_halte_page_leaflet_map_rendering`: Rendering peta Leaflet pada halaman `/admin/haltes` |
+
+### c. Skenario Testing Manual End-to-End di Browser
+
+Pastikan Backend (`:8010`, sudah di-seed) dan Frontend (`:8000`) keduanya aktif, lalu uji alur berikut:
+
+1. **Alur Admin (`admin@busflow.com` / `password123`)**
+   - Login di `/login` → otomatis diarahkan ke `/admin/dashboard`.
+   - Buka `/admin/haltes` → klik tambah halte, pastikan peta **Leaflet** tampil dan koordinat tersimpan.
+   - Buka `/admin/fleet` → edit bus, pastikan dropdown **Driver** dan **Route** terisi dari API dan perubahan tersimpan.
+   - Buka `/admin/users` & `/admin/staff` → pastikan data tampil dari Backend API.
+2. **Alur Operator (`operator@busflow.com` / `password123`)**
+   - Login di `/login` → cek visibilitas menu sidebar dan akses ke halaman operasional (`/admin/routes`, `/admin/boarding-scanner`).
+3. **Alur Penumpang (`budi@example.com` / `password123`)**
+   - Login di `/login` → diarahkan ke `/user/routes`.
+   - Buka `/user/my-wallet` → lakukan top-up (misal Rp 50.000), pastikan saldo langsung bertambah.
+   - Pilih rute di `/user/routes`, buat booking, lalu cek QR di `/user/boarding-scan` dan status perjalanan di `/user/my-trip`.
+4. **Alur Sopir (`driver@busflow.com` / `password123`)**
+   - Login di `/login` → diarahkan ke `/sopir/home`.
+   - Buka `/sopir/boarding-scanner` → uji scan token QR penumpang.
+   - Buka `/sopir/trip-details` → uji update lokasi bus dan cek pembaruannya pada live tracking penumpang.
 
 ---
 
